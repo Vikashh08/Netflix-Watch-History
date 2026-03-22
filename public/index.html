@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Netflix Watch History</title>
+    <style>
+        :root {
+            --netflix-red: #E50914;
+            --netflix-dark: #141414;
+            --text-light: #f5f5f1;
+            --gray-light: #555;
+            --gray-dark: #333;
+            --transition: all 0.3s ease;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--netflix-dark);
+            color: var(--text-light);
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        header {
+            width: 100%;
+            padding: 20px 50px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0) 100%);
+            box-sizing: border-box;
+        }
+
+        h1 {
+            color: var(--netflix-red);
+            font-size: 2.5rem;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin: 0;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 800px;
+            padding: 40px 20px;
+            box-sizing: border-box;
+        }
+
+        .input-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 30px;
+        }
+
+        input[type="text"] {
+            flex-grow: 1;
+            padding: 15px 20px;
+            border: none;
+            border-radius: 4px;
+            background-color: var(--gray-dark);
+            color: white;
+            font-size: 1.1rem;
+            outline: none;
+            transition: var(--transition);
+        }
+
+        input[type="text"]:focus {
+            background-color: #444;
+            box-shadow: 0 0 0 2px var(--netflix-red);
+        }
+
+        button {
+            padding: 15px 25px;
+            border: none;
+            border-radius: 4px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: var(--transition);
+            text-transform: uppercase;
+        }
+
+        .btn-push {
+            background-color: var(--netflix-red);
+            color: white;
+        }
+
+        .btn-push:hover {
+            background-color: #f40612;
+            transform: scale(1.05);
+        }
+
+        .btn-pop {
+            background-color: transparent;
+            color: var(--text-light);
+            border: 2px solid var(--gray-light);
+        }
+
+        .btn-pop:hover {
+            border-color: white;
+            background-color: rgba(255, 255, 255, 0.1);
+        }
+
+        .btn-pop:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            border-color: var(--gray-light);
+            background-color: transparent;
+        }
+
+        .history-container {
+            background-color: rgba(0,0,0,0.5);
+            border-radius: 8px;
+            padding: 20px;
+            min-height: 300px;
+        }
+
+        h2 {
+            margin-top: 0;
+            font-size: 1.5rem;
+            border-bottom: 2px solid var(--gray-dark);
+            padding-bottom: 10px;
+        }
+
+        .stack-list {
+            list-style-type: none;
+            padding: 0;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .stack-item {
+            background-color: var(--gray-dark);
+            padding: 15px 20px;
+            border-radius: 4px;
+            border-left: 5px solid var(--netflix-red);
+            font-size: 1.2rem;
+            animation: slideIn 0.3s ease forwards;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .stack-item .badge {
+            font-size: 0.8rem;
+            background-color: var(--netflix-red);
+            padding: 4px 8px;
+            border-radius: 4px;
+            text-transform: uppercase;
+        }
+
+        .empty-state {
+            text-align: center;
+            color: var(--gray-light);
+            font-size: 1.2rem;
+            margin-top: 50px;
+        }
+
+        /* Animations */
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>WATCH HISTORY</h1>
+    </header>
+
+    <div class="container">
+        <form id="watchForm" class="input-group">
+            <input type="text" id="showInput" placeholder="Enter a show you just watched..." required autocomplete="off">
+            <button type="submit" class="btn-push">Watch</button>
+            <button type="button" id="undoBtn" class="btn-pop">Undo Last</button>
+        </form>
+
+        <div class="history-container">
+            <h2>Current Stack (Top to Bottom)</h2>
+            <div id="emptyState" class="empty-state">No shows in history.</div>
+            <ul id="stackList" class="stack-list">
+                <!-- Stack items will be injected here -->
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = '/api';
+        
+        const form = document.getElementById('watchForm');
+        const input = document.getElementById('showInput');
+        const undoBtn = document.getElementById('undoBtn');
+        const stackList = document.getElementById('stackList');
+        const emptyState = document.getElementById('emptyState');
+
+        // Fetch history on load
+        async function fetchHistory() {
+            try {
+                const response = await fetch(`${API_BASE}/history`);
+                const data = await response.json();
+                renderStack(data);
+            } catch (err) {
+                console.error("Error fetching history:", err);
+            }
+        }
+
+        // Render the stack in the UI
+        function renderStack(items) {
+            stackList.innerHTML = '';
+            
+            if (items.length === 0) {
+                emptyState.style.display = 'block';
+                undoBtn.disabled = true;
+            } else {
+                emptyState.style.display = 'none';
+                undoBtn.disabled = false;
+                
+                // Items from the backend are ordered Top to Bottom (LIFO iteration)
+                items.forEach((item, index) => {
+                    const li = document.createElement('li');
+                    li.className = 'stack-item';
+                    
+                    const title = document.createElement('span');
+                    title.textContent = item;
+                    li.appendChild(title);
+                    
+                    if (index === 0) {
+                        const badge = document.createElement('span');
+                        badge.className = 'badge';
+                        badge.textContent = 'Top of Stack';
+                        li.appendChild(badge);
+                    }
+                    
+                    stackList.appendChild(li);
+                });
+            }
+        }
+
+        // Push to stack
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const showTitle = input.value.trim();
+            if (!showTitle) return;
+
+            try {
+                const res = await fetch(`${API_BASE}/watch`, {
+                    method: 'POST',
+                    body: showTitle // sending text plain body
+                });
+                
+                if (res.ok) {
+                    input.value = '';
+                    fetchHistory();
+                }
+            } catch (err) {
+                console.error("Error pushing to stack:", err);
+            }
+        });
+
+        // Pop from stack
+        undoBtn.addEventListener('click', async () => {
+            try {
+                const res = await fetch(`${API_BASE}/undo`, {
+                    method: 'POST'
+                });
+                
+                if (res.ok) {
+                    fetchHistory();
+                }
+            } catch (err) {
+                console.error("Error popping from stack:", err);
+            }
+        });
+
+        // Initialize
+        fetchHistory();
+    </script>
+</body>
+</html>
